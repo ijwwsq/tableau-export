@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Экспорт в Excel</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body class="dialog-root">
+
+  <!-- Export status overlay -->
+  <div id="loading-overlay" class="loading-overlay" style="display:none">
+    <div class="export-panel">
+      <div class="export-panel-hd">
+        <span class="mini-spinner"></span>
+        <span class="export-panel-title">Экспорт...</span>
+      </div>
+      <div id="sheet-status-list" class="sheet-status-list"></div>
+      <div class="export-prog">
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <span id="progress-text" class="progress-text">0 / 0</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" style="display:none">
+    <svg width="16" height="16" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="7.5" fill="#217346"/>
+      <path d="M4.5 8 L7 10.5 L11.5 6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    <span id="toast-msg"></span>
+  </div>
+
+  <div class="dialog-header">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none">
+      <rect x="1" y="1" width="11" height="14" rx="1.5" fill="#217346"/>
+      <rect x="3" y="4" width="7" height="1.2" rx="0.6" fill="white"/>
+      <rect x="3" y="7" width="7" height="1.2" rx="0.6" fill="white" opacity="0.8"/>
+      <rect x="3" y="10" width="5" height="1.2" rx="0.6" fill="white" opacity="0.6"/>
+      <path d="M13 8V14" stroke="#217346" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M10.5 11.5L13 14L15.5 11.5" stroke="#217346" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <line x1="10.5" y1="16.5" x2="15.5" y2="16.5" stroke="#217346" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+    <span>Экспорт в Excel</span>
+  </div>
+
+  <div class="dialog-body">
+
+    <!-- Worksheet selection -->
+    <section class="section">
+      <div class="section-head">
+        <span class="section-label">Визуализации</span>
+        <div class="toggle-btns">
+          <button id="select-all" class="link-btn">Все</button>
+          <span class="sep">·</span>
+          <button id="deselect-all" class="link-btn">Ни одной</button>
+        </div>
+      </div>
+      <input id="search" class="search-input" type="text" placeholder="Поиск по визам…" autocomplete="off">
+      <div id="ws-list" class="ws-list">
+        <p class="placeholder">Загрузка...</p>
+      </div>
+    </section>
+
+    <!-- Data type -->
+    <section class="section">
+      <span class="section-label">Тип данных</span>
+      <div class="radio-group">
+        <label class="radio-item">
+          <input type="radio" name="dtype" value="agg" checked>
+          <span class="radio-content">
+            <span class="radio-title">Агрегированные</span>
+            <span class="radio-desc">Данные как на визуализации</span>
+          </span>
+        </label>
+        <label class="radio-item">
+          <input type="radio" name="dtype" value="raw">
+          <span class="radio-content">
+            <span class="radio-title">Исходные (underlying)</span>
+            <span class="radio-desc">Полные данные из источника</span>
+          </span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Format -->
+    <section class="section">
+      <span class="section-label">Формат</span>
+      <div class="fmt-toggle">
+        <button class="fmt-btn active" data-fmt="xlsx">Excel (.xlsx)</button>
+        <button class="fmt-btn" data-fmt="csv">CSV архив (.zip)</button>
+      </div>
+    </section>
+
+    <!-- Options -->
+    <section class="section">
+      <span class="section-label">Опции</span>
+      <div class="options-grid">
+        <label class="opt-item">
+          <input type="checkbox" id="opt-summary" checked>
+          <span class="opt-text">
+            <span class="opt-title">Сводный лист</span>
+            <span class="opt-desc">Первый лист с метаданными и кол-вом строк</span>
+          </span>
+        </label>
+        <label class="opt-item" id="opt-style-wrap">
+          <input type="checkbox" id="opt-style" checked>
+          <span class="opt-text">
+            <span class="opt-title">Стилизация заголовков</span>
+            <span class="opt-desc">Жирный зелёный заголовок + чередующиеся строки</span>
+          </span>
+        </label>
+        <label class="opt-item" id="opt-freeze-wrap">
+          <input type="checkbox" id="opt-freeze" checked>
+          <span class="opt-text">
+            <span class="opt-title">Заморозить первую строку</span>
+            <span class="opt-desc">Заголовок остаётся при прокрутке</span>
+          </span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Filename -->
+    <section class="section">
+      <span class="section-label">Имя файла</span>
+      <div class="filename-row">
+        <input id="filename" class="filename-input" type="text" spellcheck="false">
+        <span class="filename-ext">.xlsx</span>
+      </div>
+    </section>
+
+    <div id="error-msg" class="error-msg" style="display:none"></div>
+
+  </div>
+
+  <div class="dialog-footer">
+    <button id="cancel-btn" class="btn-secondary">Отмена</button>
+    <button id="export-btn" class="btn-primary" disabled>Выберите визы</button>
+  </div>
+
+  <script src="lib/tableau.extensions.1.latest.min.js"></script>
+  <script src="lib/xlsx.full.min.js"></script>
+  <script src="lib/jszip.min.js"></script>
+  <script src="js/dialog.js"></script>
+</body>
+</html>
