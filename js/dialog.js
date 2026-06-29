@@ -184,9 +184,8 @@
         this.classList.add('active');
         document.querySelector('.filename-ext').textContent = exportFormat === 'csv' ? '.zip' : '.xlsx';
         var xlsxOnly = exportFormat === 'xlsx';
-        setOptDisabled('opt-style',      !xlsxOnly);
-        setOptDisabled('opt-freeze',     !xlsxOnly);
-        setOptDisabled('opt-screenshot', !xlsxOnly);
+        setOptDisabled('opt-style',  !xlsxOnly);
+        setOptDisabled('opt-freeze', !xlsxOnly);
         savePrefs();
       });
     });
@@ -202,7 +201,7 @@
       tableau.extensions.ui.closeDialog('');
     });
 
-    ['opt-summary', 'opt-style', 'opt-freeze', 'opt-screenshot'].forEach(function (id) {
+    ['opt-summary', 'opt-style', 'opt-freeze'].forEach(function (id) {
       var el = document.getElementById(id);
       if (el) el.addEventListener('change', savePrefs);
     });
@@ -282,10 +281,9 @@
       localStorage.setItem(PREF_KEY, JSON.stringify({
         dtype:   document.querySelector('input[name="dtype"]:checked').value,
         format:  exportFormat,
-        summary:    document.getElementById('opt-summary').checked,
-        style:      document.getElementById('opt-style').checked,
-        freeze:     document.getElementById('opt-freeze').checked,
-        screenshot: document.getElementById('opt-screenshot').checked
+        summary: document.getElementById('opt-summary').checked,
+        style:   document.getElementById('opt-style').checked,
+        freeze:  document.getElementById('opt-freeze').checked
       }));
     } catch (e) {}
   }
@@ -297,10 +295,9 @@
         var r = document.querySelector('input[name="dtype"][value="' + p.dtype + '"]');
         if (r) r.checked = true;
       }
-      if (p.summary    !== undefined) document.getElementById('opt-summary').checked    = p.summary;
-      if (p.style      !== undefined) document.getElementById('opt-style').checked      = p.style;
-      if (p.freeze     !== undefined) document.getElementById('opt-freeze').checked     = p.freeze;
-      if (p.screenshot !== undefined) document.getElementById('opt-screenshot').checked = p.screenshot;
+      if (p.summary !== undefined) document.getElementById('opt-summary').checked = p.summary;
+      if (p.style   !== undefined) document.getElementById('opt-style').checked   = p.style;
+      if (p.freeze  !== undefined) document.getElementById('opt-freeze').checked  = p.freeze;
       if (p.format) {
         var fBtn = document.querySelector('.fmt-btn[data-fmt="' + p.format + '"]');
         if (fBtn) fBtn.click();
@@ -316,7 +313,6 @@
     var doSummary = document.getElementById('opt-summary').checked;
     var doStyle      = document.getElementById('opt-style').checked && exportFormat === 'xlsx';
     var doFreeze     = document.getElementById('opt-freeze').checked && exportFormat === 'xlsx';
-    var doScreenshot = document.getElementById('opt-screenshot').checked && exportFormat === 'xlsx';
     var rawName   = document.getElementById('filename').value.trim() || 'export';
     var filename  = rawName + (exportFormat === 'csv' ? '.zip' : '.xlsx');
 
@@ -330,21 +326,6 @@
     var meta      = [];
     var totalRows = 0;
 
-    // Start screenshots in parallel with data loading
-    var screenshotMap = {}; // originalName → Promise<dataUrl|null>
-    var xlsxNameMap   = {}; // originalName → xlsxSheetName
-    if (doScreenshot) {
-      selected.forEach(function (idx) {
-        var item = items[idx];
-        var ws   = item.worksheet;
-        screenshotMap[item.name] = (typeof ws.getImageAsync === 'function')
-          ? ws.getImageAsync().then(function (r) {
-              return typeof r === 'string' ? r : (r && (r.url || r.imageData) || null);
-            }).catch(function () { return null; })
-          : Promise.resolve(null);
-      });
-    }
-
     var chain = Promise.resolve();
     selected.forEach(function (idx, pos) {
       chain = chain.then(function () {
@@ -356,7 +337,6 @@
           var dataRows = Math.max(0, rows.length - 1);
           totalRows += dataRows;
           var sheetName = uniqueName(item.name, usedNames);
-          xlsxNameMap[item.name] = sheetName;
 
           if (exportFormat === 'xlsx') {
             var xlSheet = XLSX.utils.aoa_to_sheet(rows);
@@ -392,25 +372,6 @@
       }
 
       if (exportFormat === 'xlsx') {
-        if (doScreenshot) {
-          var shotEntries = selected.map(function (idx) {
-            var origName = items[idx].name;
-            return (screenshotMap[origName] || Promise.resolve(null)).then(function (dataUrl) {
-              return { xlsxSheetName: xlsxNameMap[origName], dataUrl: dataUrl };
-            });
-          });
-          return Promise.all(shotEntries).then(function (shots) {
-            var valid = shots.filter(function (s) { return s.dataUrl && s.xlsxSheetName; });
-            var buf   = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-            if (!valid.length) { saveArrayBuf(buf, filename); return; }
-            return addImagesToXlsx(buf, valid, wb).then(function (finalBuf) {
-              saveArrayBuf(finalBuf, filename);
-            }).catch(function (err) {
-              console.error('Screenshot embed failed:', err);
-              saveArrayBuf(buf, filename);
-            });
-          });
-        }
         XLSX.writeFile(wb, filename);
         return Promise.resolve();
       } else {
@@ -514,175 +475,6 @@
         return (v === '%null%' || v === null || v === undefined) ? null : v;
       });
     }));
-  }
-
-  // ── Screenshot helpers ────────────────────────────────────────────────────
-  function saveArrayBuf(buf, filename) {
-    var blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    var url  = URL.createObjectURL(blob);
-    var a    = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-  }
-
-  function addImagesToXlsx(xlsxBuf, screenshots, wb) {
-    // screenshots: [{ xlsxSheetName, dataUrl }]
-    return JSZip.loadAsync(xlsxBuf).then(function (zip) {
-      return Promise.all([
-        zip.file('xl/workbook.xml').async('string'),
-        zip.file('xl/_rels/workbook.xml.rels').async('string')
-      ]).then(function (xmls) {
-        var wbXml = xmls[0], wbRelsXml = xmls[1];
-
-        // Sheet name → rId
-        var nameToRId = {};
-        wbXml.replace(/<sheet\b[^>]+>/g, function (tag) {
-          var nm  = (tag.match(/name="([^"]*)"/)  || [])[1];
-          var rid = (tag.match(/r:id="([^"]*)"/)  || [])[1];
-          if (nm && rid) nameToRId[nm] = rid;
-        });
-        // rId → file target
-        var rIdToTarget = {};
-        wbRelsXml.replace(/<Relationship\b[^>]+>/g, function (tag) {
-          var id  = (tag.match(/Id="([^"]*)"/)     || [])[1];
-          var tgt = (tag.match(/Target="([^"]*)"/) || [])[1];
-          if (id && tgt) rIdToTarget[id] = tgt;
-        });
-
-        // Build embed list
-        var toEmbed = [];
-        screenshots.forEach(function (s, i) {
-          if (!s.dataUrl) return;
-          var rid = nameToRId[s.xlsxSheetName];
-          if (!rid || !rIdToTarget[rid]) return;
-          var sheetWs = wb.Sheets[s.xlsxSheetName];
-          var range   = sheetWs && sheetWs['!ref']
-            ? XLSX.utils.decode_range(sheetWs['!ref'])
-            : { e: { c: 4, r: 10 } };
-          // Place image below the data table, spanning its full width
-          var numCols = range.e.c + 1;
-          var numRows = range.e.r + 1;
-          toEmbed.push({
-            xlsxSheetName: s.xlsxSheetName,
-            dataUrl:       s.dataUrl,
-            sheetFile:     'xl/' + rIdToTarget[rid],
-            imgIdx:        i + 1,
-            startCol:      0,
-            startRow:      numRows + 1,
-            endCol:        Math.max(numCols, 8),
-            endRow:        numRows + 23
-          });
-        });
-
-        if (!toEmbed.length) return zip.generateAsync({ type: 'uint8array' });
-
-        // Update [Content_Types].xml
-        var ctPromise = zip.file('[Content_Types].xml').async('string').then(function (xml) {
-          if (xml.indexOf('Extension="png"') === -1) {
-            xml = xml.replace('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>');
-          }
-          toEmbed.forEach(function (s) {
-            var pn = '/xl/drawings/drawing' + s.imgIdx + '.xml';
-            if (xml.indexOf(pn) === -1) {
-              xml = xml.replace('</Types>',
-                '<Override PartName="' + pn + '" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
-            }
-          });
-          zip.file('[Content_Types].xml', xml);
-        });
-
-        // Per-sheet work
-        var sheetPromises = toEmbed.map(function (s) {
-          // Add image binary
-          zip.file('xl/media/image' + s.imgIdx + '.png',
-            s.dataUrl.replace(/^data:[^;]+;base64,/, ''), { base64: true });
-
-          // Drawing XML — image placed below the data table
-          zip.file('xl/drawings/drawing' + s.imgIdx + '.xml',
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-            '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"' +
-            ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
-            '<xdr:twoCellAnchor editAs="oneCell">' +
-            '<xdr:from>' +
-              '<xdr:col>' + s.startCol + '</xdr:col><xdr:colOff>0</xdr:colOff>' +
-              '<xdr:row>' + s.startRow + '</xdr:row><xdr:rowOff>0</xdr:rowOff>' +
-            '</xdr:from>' +
-            '<xdr:to>' +
-              '<xdr:col>' + s.endCol + '</xdr:col><xdr:colOff>0</xdr:colOff>' +
-              '<xdr:row>' + s.endRow + '</xdr:row><xdr:rowOff>0</xdr:rowOff>' +
-            '</xdr:to>' +
-            '<xdr:pic>' +
-              '<xdr:nvPicPr>' +
-                '<xdr:cNvPr id="2" name="Picture 1"/>' +
-                '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>' +
-              '</xdr:nvPicPr>' +
-              '<xdr:blipFill>' +
-                '<a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' +
-                ' r:embed="rId1"/>' +
-                '<a:stretch><a:fillRect/></a:stretch>' +
-              '</xdr:blipFill>' +
-              '<xdr:spPr>' +
-                '<a:xfrm><a:off x="0" y="0"/><a:ext cx="6858000" cy="3886200"/></a:xfrm>' +
-                '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' +
-              '</xdr:spPr>' +
-            '</xdr:pic>' +
-            '<xdr:clientData/>' +
-            '</xdr:twoCellAnchor>' +
-            '</xdr:wsDr>'
-          );
-
-          // Drawing rels
-          zip.file('xl/drawings/_rels/drawing' + s.imgIdx + '.xml.rels',
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-            '<Relationship Id="rId1"' +
-            ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"' +
-            ' Target="../media/image' + s.imgIdx + '.png"/>' +
-            '</Relationships>'
-          );
-
-          // Patch sheet XML + rels
-          var sheetBase = s.sheetFile.replace(/.*\//, '');
-          var sheetDir  = s.sheetFile.replace(/\/[^/]+$/, '');
-          var relsPath  = sheetDir + '/_rels/' + sheetBase + '.rels';
-
-          return zip.file(s.sheetFile).async('string').then(function (sheetXml) {
-            var maxId = 0;
-            sheetXml.replace(/rId(\d+)/g, function (_, n) {
-              maxId = Math.max(maxId, parseInt(n, 10));
-            });
-            var drawingRId = 'rId' + (maxId + 1);
-
-            if (sheetXml.indexOf('<drawing') === -1) {
-              sheetXml = sheetXml.replace('</worksheet>',
-                '<drawing r:id="' + drawingRId + '"/></worksheet>');
-            }
-            zip.file(s.sheetFile, sheetXml);
-
-            var existingRels = zip.file(relsPath);
-            return (existingRels ? existingRels.async('string') : Promise.resolve('')).then(function (relsXml) {
-              var newRel = '<Relationship Id="' + drawingRId + '"' +
-                ' Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"' +
-                ' Target="../drawings/drawing' + s.imgIdx + '.xml"/>';
-              if (relsXml && relsXml.indexOf('Relationships') !== -1) {
-                relsXml = relsXml.replace('</Relationships>', newRel + '</Relationships>');
-              } else {
-                relsXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-                  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-                  newRel + '</Relationships>';
-              }
-              zip.file(relsPath, relsXml);
-            });
-          });
-        });
-
-        return Promise.all([ctPromise].concat(sheetPromises)).then(function () {
-          return zip.generateAsync({ type: 'uint8array' });
-        });
-      });
-    });
   }
 
   // ── Excel styling ─────────────────────────────────────────────────────────
