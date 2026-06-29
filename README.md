@@ -1,4 +1,4 @@
-# Tableau Excel Export
+# Tableau Export
 
 Расширение для Tableau Dashboard — экспорт данных визуализаций в Excel или CSV прямо с дашборда.
 
@@ -23,7 +23,7 @@
 Нужен Python 3:
 
 ```bash
-cd tableau-excel-export
+cd tableau-export
 python3 server.py
 ```
 
@@ -41,7 +41,7 @@ python3 server.py
 ## Структура файлов
 
 ```
-tableau-excel-export/
+tableau-export/
 ├── excel-export.trex     — манифест расширения
 ├── index.html            — страница с кнопкой
 ├── dialog.html           — диалог выбора и экспорта
@@ -56,17 +56,6 @@ tableau-excel-export/
     ├── xlsx.full.min.js
     └── jszip.min.js
 ```
-
-## Использование
-
-1. Нажать кнопку на дашборде
-2. Выбрать нужные визы (по умолчанию все выбраны)
-3. При необходимости изменить порядок перетаскиванием `⠿`
-4. Выбрать тип данных и формат
-5. Настроить имя файла
-6. Нажать **Экспорт**
-
-После завершения файл скачается автоматически.
 
 ## Требования
 
