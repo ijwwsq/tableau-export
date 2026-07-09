@@ -377,7 +377,9 @@
     var label = count === 0 ? 'Выберите визы'
       : count === 1 ? 'Экспорт 1 листа'
       : 'Экспорт ' + count + ' ' + pluralSheets(count);
-    var kbdHint = count > 0 ? '<span class="kbd-hint">⌘↵</span>' : '';
+    var kbdHint = count > 0
+      ? '<span class="kbd-hint"><kbd class="kbd-key">Ctrl</kbd><kbd class="kbd-key">Enter</kbd></span>'
+      : '';
     btn.innerHTML = '<span>' + label + '</span>' + kbdHint;
   }
 

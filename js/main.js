@@ -44,12 +44,18 @@
         });
     });
 
+    function iconHtmlOf(btn) {
+      var wrap = btn.querySelector('.btn-export-icon');
+      if (wrap) return wrap.outerHTML;
+      var svg = btn.querySelector('svg');
+      return svg ? '<span class="btn-export-icon" aria-hidden="true">' + svg.outerHTML + '</span>' : '';
+    }
+
     function showSuccess(btn, sheets, skipped) {
       if (resetTimer) clearTimeout(resetTimer);
-      var icon = btn.querySelector('svg');
-      var iconHtml = icon ? icon.outerHTML : '';
       var suffix = skipped ? ' (пропущено ' + skipped + ')' : '';
-      btn.innerHTML = iconHtml + '<span>✓ ' + sheets + ' ' + pluralSheets(sheets) + suffix + '</span>';
+      btn.innerHTML = iconHtmlOf(btn) +
+        '<span class="btn-export-label">✓ ' + sheets + ' ' + pluralSheets(sheets) + suffix + '</span>';
       btn.classList.add('success');
       resetTimer = setTimeout(function () {
         btn.innerHTML = origHtml;
@@ -59,9 +65,7 @@
 
     function showError(btn, msg) {
       if (resetTimer) clearTimeout(resetTimer);
-      var icon = btn.querySelector('svg');
-      var iconHtml = icon ? icon.outerHTML : '';
-      btn.innerHTML = iconHtml + '<span>✗ Ошибка</span>';
+      btn.innerHTML = iconHtmlOf(btn) + '<span class="btn-export-label">✗ Ошибка</span>';
       btn.classList.add('error');
       btn.title = msg;
       resetTimer = setTimeout(function () {
