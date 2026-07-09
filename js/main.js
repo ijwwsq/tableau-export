@@ -1,48 +1,89 @@
 (function () {
+  'use strict';
+
+  var DIALOG_W = 640;
+  var DIALOG_H = 720;
+
   tableau.extensions.initializeAsync().then(function () {
     var btn = document.getElementById('export-btn');
     btn.disabled = false;
 
-    btn.addEventListener('click', function () {
-      btn.disabled = true;
+    var origHtml = btn.innerHTML;
+    var busy = false;
+    var resetTimer = null;
 
-      // Build absolute URL — displayDialogAsync requires it
+    btn.addEventListener('click', function () {
+      if (busy) return;
+      busy = true;
+      btn.disabled = true;
+      btn.classList.add('is-busy');
+
       var base = window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
       var dialogUrl = base + 'dialog.html';
 
       tableau.extensions.ui
-        .displayDialogAsync(dialogUrl, '', { height: 680, width: 640 })
+        .displayDialogAsync(dialogUrl, '', { height: DIALOG_H, width: DIALOG_W })
         .then(function (payload) {
-          if (payload) {
-            try {
-              var data = JSON.parse(payload);
-              var icon = btn.querySelector('svg');
-              var iconHtml = icon ? icon.outerHTML : '';
-              btn.innerHTML = iconHtml + ' ✓ ' + data.sheets + ' ' + pluralSheets(data.sheets) + ' экспортировано';
-              btn.style.background = '#155D38';
-              setTimeout(function () {
-                btn.innerHTML = iconHtml + ' Экспорт в Excel';
-                btn.style.background = '';
-              }, 3500);
-            } catch (e) {}
-          }
+          if (!payload) return;
+          try {
+            var data = JSON.parse(payload);
+            var sheets = data.sheets || 0;
+            if (sheets > 0) showSuccess(btn, sheets, data.skipped);
+          } catch (e) {}
         })
         .catch(function (err) {
-          if (err.errorCode !== tableau.ErrorCodes.DialogClosedByUser) {
-            alert('Ошибка диалога: ' + JSON.stringify(err));
+          var code = err && err.errorCode;
+          if (code !== tableau.ErrorCodes.DialogClosedByUser) {
+            showError(btn, err && err.message ? err.message : 'Ошибка диалога');
           }
         })
         .finally(function () {
+          busy = false;
+          btn.classList.remove('is-busy');
           btn.disabled = false;
         });
     });
+
+    function showSuccess(btn, sheets, skipped) {
+      if (resetTimer) clearTimeout(resetTimer);
+      var icon = btn.querySelector('svg');
+      var iconHtml = icon ? icon.outerHTML : '';
+      var suffix = skipped ? ' (пропущено ' + skipped + ')' : '';
+      btn.innerHTML = iconHtml + '<span>✓ ' + sheets + ' ' + pluralSheets(sheets) + suffix + '</span>';
+      btn.classList.add('success');
+      resetTimer = setTimeout(function () {
+        btn.innerHTML = origHtml;
+        btn.classList.remove('success');
+      }, 3500);
+    }
+
+    function showError(btn, msg) {
+      if (resetTimer) clearTimeout(resetTimer);
+      var icon = btn.querySelector('svg');
+      var iconHtml = icon ? icon.outerHTML : '';
+      btn.innerHTML = iconHtml + '<span>✗ Ошибка</span>';
+      btn.classList.add('error');
+      btn.title = msg;
+      resetTimer = setTimeout(function () {
+        btn.innerHTML = origHtml;
+        btn.classList.remove('error');
+        btn.title = '';
+      }, 4000);
+    }
   }).catch(function (err) {
-    alert('Ошибка инициализации: ' + err.message);
+    var btn = document.getElementById('export-btn');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Ошибка инициализации';
+      btn.title = err && err.message ? err.message : String(err);
+    }
   });
 
   function pluralSheets(n) {
-    if (n % 10 === 1 && n % 100 !== 11) return 'лист';
-    if ([2,3,4].indexOf(n % 10) !== -1) return 'листа';
+    var mod10 = n % 10, mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 14) return 'листов';
+    if (mod10 === 1) return 'лист';
+    if (mod10 >= 2 && mod10 <= 4) return 'листа';
     return 'листов';
   }
 })();

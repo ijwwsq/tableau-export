@@ -12,8 +12,9 @@
   <div id="loading-overlay" class="loading-overlay" style="display:none">
     <div class="export-panel">
       <div class="export-panel-hd">
-        <span class="mini-spinner"></span>
-        <span class="export-panel-title">Экспорт...</span>
+        <span class="mini-spinner" aria-hidden="true"></span>
+        <span class="export-panel-title">Экспорт…</span>
+        <span class="export-panel-eta" id="progress-eta"></span>
       </div>
       <div id="sheet-status-list" class="sheet-status-list"></div>
       <div class="export-prog">
@@ -21,21 +22,26 @@
           <div id="progress-fill" class="progress-fill"></div>
         </div>
         <span id="progress-text" class="progress-text">0 / 0</span>
+        <button id="cancel-export-btn" class="btn-cancel-export" title="Отменить (Esc)">Отменить</button>
       </div>
     </div>
   </div>
 
   <!-- Toast -->
-  <div id="toast" class="toast" style="display:none">
-    <svg width="16" height="16" viewBox="0 0 16 16">
+  <div id="toast" class="toast" role="status" aria-live="polite" style="display:none">
+    <svg class="toast-icon-ok" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="7.5" fill="#217346"/>
       <path d="M4.5 8 L7 10.5 L11.5 6" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    <svg class="toast-icon-err" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7.5" fill="#e74c3c"/>
+      <path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="white" stroke-width="1.6" stroke-linecap="round"/>
     </svg>
     <span id="toast-msg"></span>
   </div>
 
   <div class="dialog-header">
-    <svg width="20" height="20" viewBox="0 0 18 18" fill="none">
+    <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <rect x="1" y="1" width="11" height="14" rx="1.5" fill="#217346"/>
       <rect x="3" y="4" width="7" height="1.2" rx="0.6" fill="white"/>
       <rect x="3" y="7" width="7" height="1.2" rx="0.6" fill="white" opacity="0.8"/>
@@ -44,7 +50,11 @@
       <path d="M10.5 11.5L13 14L15.5 11.5" stroke="#217346" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
       <line x1="10.5" y1="16.5" x2="15.5" y2="16.5" stroke="#217346" stroke-width="1.8" stroke-linecap="round"/>
     </svg>
-    <span>Экспорт в Excel</span>
+    <div class="dialog-header-titles">
+      <span class="dialog-title">Экспорт в Excel</span>
+      <span id="dashboard-badge" class="dashboard-badge"></span>
+    </div>
+    <button id="reset-btn" class="header-link" title="Сбросить настройки">Сброс</button>
   </div>
 
   <div class="dialog-body">
@@ -52,16 +62,27 @@
     <!-- Worksheet selection -->
     <section class="section">
       <div class="section-head">
-        <span class="section-label">Визуализации</span>
+        <span class="section-label">Визуализации <span id="search-stats" class="search-stats"></span></span>
         <div class="toggle-btns">
-          <button id="select-all" class="link-btn">Все</button>
+          <button id="select-all" class="link-btn" type="button">Все</button>
           <span class="sep">·</span>
-          <button id="deselect-all" class="link-btn">Ни одной</button>
+          <button id="deselect-all" class="link-btn" type="button">Ни одной</button>
         </div>
       </div>
-      <input id="search" class="search-input" type="text" placeholder="Поиск по визам…" autocomplete="off">
-      <div id="ws-list" class="ws-list">
-        <p class="placeholder">Загрузка...</p>
+      <div class="search-wrap">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 13 13" aria-hidden="true">
+          <circle cx="5.5" cy="5.5" r="4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <line x1="8.5" y1="8.5" x2="12" y2="12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <input id="search" class="search-input" type="text" placeholder="Поиск по визам…" autocomplete="off" spellcheck="false">
+        <button id="search-clear" class="search-clear" type="button" title="Очистить" aria-label="Очистить">×</button>
+      </div>
+      <div id="ws-list" class="ws-list" role="list">
+        <div class="ws-skeleton">
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+          <div class="skel-row"></div>
+        </div>
       </div>
     </section>
 
@@ -89,9 +110,13 @@
     <!-- Format -->
     <section class="section">
       <span class="section-label">Формат</span>
-      <div class="fmt-toggle">
-        <button class="fmt-btn active" data-fmt="xlsx">Excel (.xlsx)</button>
-        <button class="fmt-btn" data-fmt="csv">CSV архив (.zip)</button>
+      <div class="fmt-toggle" role="tablist">
+        <button class="fmt-btn active" data-fmt="xlsx" role="tab" aria-pressed="true" type="button">
+          <span class="fmt-icon">📊</span> Excel <span class="fmt-ext">.xlsx</span>
+        </button>
+        <button class="fmt-btn" data-fmt="csv" role="tab" aria-pressed="false" type="button">
+          <span class="fmt-icon">📦</span> CSV архив <span class="fmt-ext">.zip</span>
+        </button>
       </div>
     </section>
 
@@ -103,14 +128,21 @@
           <input type="checkbox" id="opt-summary" checked>
           <span class="opt-text">
             <span class="opt-title">Сводный лист</span>
-            <span class="opt-desc">Первый лист с метаданными и кол-вом строк</span>
+            <span class="opt-desc">Первый лист с метаданными и ссылками</span>
           </span>
         </label>
-        <label class="opt-item" id="opt-style-wrap">
-          <input type="checkbox" id="opt-style" checked>
+        <label class="opt-item" id="opt-typed-wrap">
+          <input type="checkbox" id="opt-typed" checked>
           <span class="opt-text">
-            <span class="opt-title">Стилизация заголовков</span>
-            <span class="opt-desc">Жирный зелёный заголовок + чередующиеся строки</span>
+            <span class="opt-title">Сохранять типы данных</span>
+            <span class="opt-desc">Числа как числа, даты как даты</span>
+          </span>
+        </label>
+        <label class="opt-item" id="opt-autofit-wrap">
+          <input type="checkbox" id="opt-autofit" checked>
+          <span class="opt-text">
+            <span class="opt-title">Авто-ширина колонок</span>
+            <span class="opt-desc">Подобрать ширину под содержимое</span>
           </span>
         </label>
         <label class="opt-item" id="opt-freeze-wrap">
@@ -120,6 +152,20 @@
             <span class="opt-desc">Заголовок остаётся при прокрутке</span>
           </span>
         </label>
+        <label class="opt-item" id="opt-bom-wrap">
+          <input type="checkbox" id="opt-bom" checked>
+          <span class="opt-text">
+            <span class="opt-title">BOM для CSV</span>
+            <span class="opt-desc">Кириллица корректно открывается в Excel</span>
+          </span>
+        </label>
+        <label class="opt-item">
+          <input type="checkbox" id="opt-skip-errors" checked>
+          <span class="opt-text">
+            <span class="opt-title">Пропускать ошибки</span>
+            <span class="opt-desc">Продолжать экспорт, если один лист упал</span>
+          </span>
+        </label>
       </div>
     </section>
 
@@ -127,18 +173,29 @@
     <section class="section">
       <span class="section-label">Имя файла</span>
       <div class="filename-row">
-        <input id="filename" class="filename-input" type="text" spellcheck="false">
+        <svg class="filename-icon" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+          <path d="M3 1h5l3 3v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+          <path d="M8 1v3h3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+        </svg>
+        <input id="filename" class="filename-input" type="text" spellcheck="false" maxlength="100">
         <span class="filename-ext">.xlsx</span>
       </div>
     </section>
 
-    <div id="error-msg" class="error-msg" style="display:none"></div>
+    <div id="error-msg" class="error-msg" role="alert" style="display:none"></div>
 
   </div>
 
   <div class="dialog-footer">
-    <button id="cancel-btn" class="btn-secondary">Отмена</button>
-    <button id="export-btn" class="btn-primary" disabled>Выберите визы</button>
+    <div class="footer-info">
+      <span id="footer-total" class="footer-total" title="Приблизительный итог"></span>
+    </div>
+    <div class="footer-actions">
+      <button id="cancel-btn" class="btn-secondary" type="button">Отмена</button>
+      <button id="export-btn" class="btn-primary" type="button" disabled>
+        <span>Выберите визы</span>
+      </button>
+    </div>
   </div>
 
   <script src="lib/tableau.extensions.1.latest.min.js"></script>
