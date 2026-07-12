@@ -7,6 +7,14 @@
   var dashboardName = '';
   var exportState = { running: false, cancelled: false };
 
+  // Read a setting saved by configure dialog, with fallback
+  function extGet(key, fallback) {
+    try {
+      var v = tableau.extensions.settings.get(key);
+      return (v !== undefined && v !== null && v !== '') ? v : fallback;
+    } catch (e) { return fallback; }
+  }
+
   var STATUS_ICON = {
     pending:    '<span class="s-dot"></span>',
     processing: '<span class="s-spin"></span>',
@@ -17,6 +25,10 @@
 
   // ── Init ──────────────────────────────────────────────────────────────────
   tableau.extensions.initializeDialogAsync().then(function () {
+    // Apply dialog theme
+    var theme = extGet('dlgTheme', 'system');
+    if (theme !== 'system') document.documentElement.setAttribute('data-theme', theme);
+
     var dashboard = tableau.extensions.dashboardContent.dashboard;
     dashboardName = dashboard.name || '';
 
@@ -39,6 +51,11 @@
     bindEvents();
     fetchRowCounts();
     setTimeout(function () { var s = document.getElementById('search'); if (s) s.focus(); }, 60);
+
+    // Auto-export if requested via URL param
+    if (window.location.search.indexOf('auto=1') !== -1) {
+      setTimeout(function () { runExport(); }, 400);
+    }
   }).catch(function (err) {
     showError('Ошибка инициализации: ' + (err && err.message ? err.message : String(err)));
   });
@@ -482,26 +499,36 @@
         skipErrors: isChecked('opt-skip-errors'),
         order:      items.map(function (i) { return i.name; })
       }));
+      // Save checked state if remember is on
+      if (extGet('dlgRemember', 'false') === 'true') {
+        var remKey = 'tbl-export-checked-' + dashboardName;
+        var checked = items.filter(function (it) { return it.checked; }).map(function (it) { return it.name; });
+        localStorage.setItem(remKey, JSON.stringify(checked));
+      }
     } catch (e) {}
   }
 
   function loadPrefs() {
     try {
       var p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
-      if (p.dtype) {
-        var r = document.querySelector('input[name="dtype"][value="' + p.dtype + '"]');
-        if (r) r.checked = true;
-      }
+
+      // Fall back to configure-dialog defaults when no saved prefs
+      var dtype  = p.dtype  || extGet('expDtype',  'agg');
+      var format = p.format || extGet('expFormat', 'xlsx');
+
+      var r = document.querySelector('input[name="dtype"][value="' + dtype + '"]');
+      if (r) r.checked = true;
+
       setChecked('opt-summary',     p.summary);
       setChecked('opt-freeze',      p.freeze);
       setChecked('opt-autofit',     p.autofit);
       setChecked('opt-bom',         p.bom, true);
       setChecked('opt-typed',       p.typed, true);
       setChecked('opt-skip-errors', p.skipErrors, true);
-      if (p.format) {
-        var fBtn = document.querySelector('.fmt-btn[data-fmt="' + p.format + '"]');
-        if (fBtn) fBtn.click();
-      }
+
+      var fBtn = document.querySelector('.fmt-btn[data-fmt="' + format + '"]');
+      if (fBtn) fBtn.click();
+
       if (Array.isArray(p.order) && p.order.length) {
         var byName = {};
         items.forEach(function (it) { byName[it.name] = it; });
@@ -509,6 +536,17 @@
         p.order.forEach(function (n) { if (byName[n] && reordered.indexOf(byName[n]) === -1) reordered.push(byName[n]); });
         items.forEach(function (it) { if (reordered.indexOf(it) === -1) reordered.push(it); });
         items = reordered;
+      }
+
+      // Restore remembered checked state
+      if (extGet('dlgRemember', 'false') === 'true') {
+        var remKey = 'tbl-export-checked-' + dashboardName;
+        var saved  = JSON.parse(localStorage.getItem(remKey) || 'null');
+        if (saved && Array.isArray(saved)) {
+          var savedSet = {};
+          saved.forEach(function (n) { savedSet[n] = true; });
+          items.forEach(function (it) { it.checked = !!savedSet[it.name]; });
+        }
       }
     } catch (e) {}
   }
@@ -574,13 +612,16 @@
           totalRows += dataRows;
           var sheetName = uniqueName(item.name, usedNames);
 
+          var csvSep = extGet('expCsvSep', ',');
+          var decSep = extGet('expDecSep', '.');
+
           if (exportFormat === 'xlsx') {
             var xlSheet = buildSheet(rows, cols, typedCells);
             if (doAutofit) xlSheet['!cols'] = calcColWidths(rows);
             if (doFreeze) applyFreeze(xlSheet);
             XLSX.utils.book_append_sheet(wb, xlSheet, sheetName);
           } else {
-            var csv = XLSX.utils.sheet_to_csv(buildSheet(rows, cols, typedCells), { blankrows: false });
+            var csv = XLSX.utils.sheet_to_csv(buildSheet(rows, cols, typedCells, decSep), { blankrows: false, FS: csvSep });
             if (addBom) csv = '﻿' + csv;
             zip.file(sheetName + '.csv', csv);
           }
@@ -661,7 +702,7 @@
   }
 
   // ── Sheet building with types ─────────────────────────────────────────────
-  function buildSheet(rows, cols, typed) {
+  function buildSheet(rows, cols, typed, decSep) {
     if (!typed) return XLSX.utils.aoa_to_sheet(rows);
     var ws = {};
     if (!rows.length) { ws['!ref'] = 'A1'; return ws; }
@@ -679,7 +720,7 @@
         }
         if (v === null || v === undefined || v === '') { continue; }
         var type = colTypes[c] || 'auto';
-        ws[ref] = coerceCell(v, type);
+        ws[ref] = coerceCell(v, type, decSep);
       }
     }
     ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: nRows - 1, c: Math.max(0, nCols - 1) } });
@@ -708,7 +749,14 @@
     return 'auto';
   }
 
-  function coerceCell(v, type) {
+  var DATE_FMT_MAP = {
+    'YYYY-MM-DD': { d: 'yyyy-mm-dd',          dt: 'yyyy-mm-dd hh:mm:ss' },
+    'DD.MM.YYYY': { d: 'dd.mm.yyyy',          dt: 'dd.mm.yyyy hh:mm:ss' },
+    'MM/DD/YYYY': { d: 'mm/dd/yyyy',          dt: 'mm/dd/yyyy hh:mm:ss' },
+    'DD/MM/YYYY': { d: 'dd/mm/yyyy',          dt: 'dd/mm/yyyy hh:mm:ss' }
+  };
+
+  function coerceCell(v, type, decSep) {
     if (type === 'string') return { t: 's', v: String(v) };
     if (type === 'boolean') {
       if (typeof v === 'boolean') return { t: 'b', v: v };
@@ -719,18 +767,27 @@
     }
     if (type === 'number') {
       var n = Number(v);
-      if (!isNaN(n) && isFinite(n) && v !== '' && v !== null) return { t: 'n', v: n };
+      if (!isNaN(n) && isFinite(n) && v !== '' && v !== null) {
+        // For CSV with comma decimal sep, output as string to preserve separator
+        if (decSep === ',') return { t: 's', v: String(n).replace('.', ',') };
+        return { t: 'n', v: n };
+      }
       return { t: 's', v: String(v) };
     }
     if (type === 'date' || type === 'datetime') {
       var d = v instanceof Date ? v : new Date(v);
       if (!isNaN(d.getTime())) {
-        return { t: 'd', v: d, z: type === 'date' ? 'yyyy-mm-dd' : 'yyyy-mm-dd hh:mm:ss' };
+        var fmtKey = extGet('expDateFmt', 'YYYY-MM-DD');
+        var fmts   = DATE_FMT_MAP[fmtKey] || DATE_FMT_MAP['YYYY-MM-DD'];
+        return { t: 'd', v: d, z: type === 'date' ? fmts.d : fmts.dt };
       }
       return { t: 's', v: String(v) };
     }
     // auto
-    if (typeof v === 'number') return { t: 'n', v: v };
+    if (typeof v === 'number') {
+      if (decSep === ',') return { t: 's', v: String(v).replace('.', ',') };
+      return { t: 'n', v: v };
+    }
     if (typeof v === 'boolean') return { t: 'b', v: v };
     return { t: 's', v: String(v) };
   }
@@ -818,18 +875,18 @@
 
   // ── Data fetching ─────────────────────────────────────────────────────────
   function fetchData(worksheet, isAgg) {
+    var maxRows = parseInt(extGet('expMaxRows', '0')) || 0;
     if (isAgg) {
-      return worksheet.getSummaryDataAsync({ ignoreSelection: true, maxRows: 0 })
+      return worksheet.getSummaryDataAsync({ ignoreSelection: true, maxRows: maxRows })
         .then(function (dt) { return { rows: dtToArray(dt), cols: dt.columns }; });
     }
     return worksheet.getUnderlyingTablesAsync().then(function (tables) {
       if (!tables || !tables.length) return { rows: [['(нет данных)']], cols: [] };
-      // Use the first (primary) underlying table for a coherent single-sheet output.
       var t = tables[0];
-      return worksheet.getUnderlyingTableDataAsync(t.id, { ignoreSelection: true, maxRows: 0 })
+      return worksheet.getUnderlyingTableDataAsync(t.id, { ignoreSelection: true, maxRows: maxRows })
         .then(function (dt) { return { rows: dtToArray(dt), cols: dt.columns }; });
     }).catch(function () {
-      return worksheet.getUnderlyingDataAsync({ ignoreSelection: true, maxRows: 0 })
+      return worksheet.getUnderlyingDataAsync({ ignoreSelection: true, maxRows: maxRows })
         .then(function (dt) { return { rows: dtToArray(dt), cols: dt.columns }; });
     });
   }
@@ -905,10 +962,15 @@
   }
 
   function setDefaultFilename(dashName) {
-    var d = new Date();
-    var stamp = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
-    var base = sanitizeFilename(dashName || 'export') || 'export';
-    document.getElementById('filename').value = base + '_' + stamp;
+    var tpl = extGet('expFilename', '{dashboard}_{date}');
+    var d   = new Date();
+    var date = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
+    var time = pad2(d.getHours()) + pad2(d.getMinutes());
+    var result = tpl
+      .replace(/\{dashboard\}/gi, sanitizeFilename(dashName || 'export') || 'export')
+      .replace(/\{date\}/gi, date)
+      .replace(/\{time\}/gi, time);
+    document.getElementById('filename').value = sanitizeFilename(result) || 'export';
   }
 
   function sanitizeFilename(s) {
