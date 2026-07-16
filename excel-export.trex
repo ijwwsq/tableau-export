@@ -7,7 +7,7 @@
     <author name="Excel Exporter" email="user@example.com" organization="Custom" website="https://example.com"/>
     <min-api-version>1.4</min-api-version>
     <source-location>
-      <url>http://localhost:8765/index.html</url>
+      <url>http://localhost:8766/index.html</url>
     </source-location>
     <icon>iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAS0lEQVR42mNQLHajKWIYtYBUCxbsW0EhImyBdJwl2WiEWEDbONh3/RiFiLAF/zEASYKjFlDBgtFIHo3k0UgejeTROBj8cTDaNsVAAJ0F2ie97NGSAAAAAElFTkSuQmCC</icon>
     <permissions>

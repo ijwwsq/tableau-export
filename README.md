@@ -27,7 +27,7 @@ cd tableau-export
 python3 server.py
 ```
 
-Сервер поднимается на `http://localhost:8765`. Оставить работать в фоне.
+Сервер поднимается на `http://localhost:8766`. Оставить работать в фоне.
 
 ### 2. Добавить расширение в Tableau Desktop
 
