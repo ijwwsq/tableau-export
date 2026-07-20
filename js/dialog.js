@@ -6,6 +6,7 @@
   var exportFormat = 'xlsx';
   var dashboardName = '';
   var exportState = { running: false, cancelled: false };
+  var pendingClosePayload = null; // set after a successful export; button then closes the dialog
 
   // Read a setting saved by configure dialog, with fallback
   function extGet(key, fallback) {
@@ -335,7 +336,15 @@
       }
     });
 
-    document.getElementById('export-btn').addEventListener('click', runExport);
+    document.getElementById('export-btn').addEventListener('click', function () {
+      // After a successful export the button becomes a "close" action so the
+      // browser download / native Save dialog is not aborted by closing early.
+      if (pendingClosePayload) {
+        tableau.extensions.ui.closeDialog(pendingClosePayload);
+        return;
+      }
+      runExport();
+    });
     document.getElementById('cancel-btn').addEventListener('click', closeDialog);
     var cancelExp = document.getElementById('cancel-export-btn');
     if (cancelExp) cancelExp.addEventListener('click', function () { exportState.cancelled = true; });
@@ -377,7 +386,13 @@
     });
   }
 
-  function afterSelectionChange() { updateBtn(); updateFooterTotals(); }
+  function afterSelectionChange() {
+    // Changing the selection means the user wants to export again — drop the
+    // "close" state so the button reverts to a normal export action.
+    pendingClosePayload = null;
+    updateBtn();
+    updateFooterTotals();
+  }
 
   function setOptDisabled(id, disabled) {
     var el = document.getElementById(id);
@@ -388,6 +403,7 @@
   }
 
   function updateBtn() {
+    if (pendingClosePayload) return; // keep the "✓ Готово — закрыть" state intact
     var count = items.filter(function (it) { return it.checked; }).length;
     var btn = document.getElementById('export-btn');
     btn.disabled = count === 0;
@@ -398,6 +414,15 @@
       ? '<span class="kbd-hint"><kbd class="kbd-key">Ctrl</kbd><kbd class="kbd-key">Enter</kbd></span>'
       : '';
     btn.innerHTML = '<span>' + label + '</span>' + kbdHint;
+  }
+
+  function markExportDone(payload) {
+    pendingClosePayload = payload;
+    var btn = document.getElementById('export-btn');
+    if (!btn) return;
+    btn.disabled = false;
+    btn.classList.add('is-done');
+    btn.innerHTML = '<span>✓ Готово — закрыть</span>';
   }
 
   function getCheckedItems() {
@@ -583,6 +608,7 @@
     var filename   = rawName + (exportFormat === 'csv' ? '.zip' : '.xlsx');
 
     hideError();
+    pendingClosePayload = null;
     exportState.running = true;
     exportState.cancelled = false;
     initStatusPanel(selected);
@@ -678,11 +704,12 @@
         ' · ' + totalRows.toLocaleString('ru-RU') + ' стр. · ' + filename;
       if (errors.length) msg += ' · пропущено ' + errors.length;
       showToast(msg);
-      setTimeout(function () {
-        tableau.extensions.ui.closeDialog(JSON.stringify({
-          sheets: meta.length, rows: totalRows, filename: filename, skipped: errors.length
-        }));
-      }, 1600);
+      // Do NOT auto-close: the browser download / native "Save as" dialog is still
+      // open, and destroying this webview would abort it. Turn the button into an
+      // explicit close action instead — the user closes once the file is saved.
+      markExportDone(JSON.stringify({
+        sheets: meta.length, rows: totalRows, filename: filename, skipped: errors.length
+      }));
     }).catch(function (err) {
       hideOverlay();
       exportState.running = false;

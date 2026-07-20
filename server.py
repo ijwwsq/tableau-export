@@ -3,7 +3,7 @@
 import http.server
 import os
 
-PORT = 8765
+PORT = 8766
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 class Handler(http.server.SimpleHTTPRequestHandler):
